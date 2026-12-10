@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Track only the collection manifest in each Unspecialty snapshot.
+/data/store/unspecialty/snapshots/*/*
+!/data/store/unspecialty/snapshots/*/manifest.json
