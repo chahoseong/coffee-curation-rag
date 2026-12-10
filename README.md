@@ -1,1 +1,1 @@
-# coffee-curation-rag
+# Coffee Curation RAG
