@@ -1,8 +1,8 @@
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Never
+from typing import Final, Never
 
 import httpx2
 
@@ -18,6 +18,7 @@ from .errors import (
 from .resource import CollectedResource
 
 _BASE = "https://api.unspecialty.com/ai/"
+_CATEGORIES: Final[tuple[str, ...]] = ("blend",)
 
 
 def _reject_constant(value: str) -> Never:
@@ -79,11 +80,16 @@ class UnspecialtyCollector:
     def __init__(self, client: httpx2.Client) -> None:
         self._client = client
 
-    def collect(self, categories: Sequence[str]) -> Iterator[CollectedResource]:
-        """Yield the catalog first, then each requested category once."""
+    @property
+    def scope(self) -> tuple[str, ...]:
+        """Category slugs in collection order, excluding the mandatory catalog."""
+        return tuple(dict.fromkeys(_CATEGORIES))
+
+    def collect(self) -> Iterator[CollectedResource]:
+        """Yield the catalog first, then each category in scope once."""
         resource, catalog = self._fetch(_BASE + "catalog.json")
         yield resource
-        for slug in dict.fromkeys(categories):
+        for slug in self.scope:
             url = _discover(catalog, slug)
             detail, _ = self._fetch(url)
             yield detail
