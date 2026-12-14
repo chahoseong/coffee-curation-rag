@@ -100,6 +100,9 @@ class UnspecialtyRawDataRepository:
             try:
                 staging.mkdir(parents=True)
             except FileExistsError:
+                if not staging.exists():
+                    # An ancestor is a file, not a collision with this snapshot ID.
+                    raise
                 raise SnapshotAlreadyExistsError(
                     "Staging directory already exists."
                 ) from None

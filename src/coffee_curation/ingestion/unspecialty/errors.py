@@ -1,5 +1,12 @@
+from .resource import FailedResource
+
+
 class CollectionError(Exception):
     """Base error for a failed collection attempt."""
+
+    def __init__(self, message: str, *, resource: FailedResource) -> None:
+        super().__init__(message)
+        self.resource = resource
 
 
 class CollectionConnectionError(CollectionError):

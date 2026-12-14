@@ -11,6 +11,8 @@ import pytest
 
 from coffee_curation.ingestion.unspecialty import (
     CollectedResource,
+    ErrorCode,
+    ManifestError,
     ResourceManifest,
     ResourceStatus,
     SnapshotManifest,
@@ -73,7 +75,9 @@ def snapshot(
         ("blend",),
         SnapshotStatus.FAILED if failed else SnapshotStatus.COMPLETED,
         entries,
-        "Collection failed." if failed else None,
+        ManifestError(ErrorCode.REQUEST_ERROR, "Collection failed.")
+        if failed
+        else None,
     )
 
 
@@ -89,7 +93,7 @@ def missing(name: str, *, skipped: bool = False) -> ResourceManifest:
         None,
         None,
         ResourceStatus.NOT_ATTEMPTED if skipped else ResourceStatus.FAILED,
-        None if skipped else "Unavailable.",
+        None if skipped else ManifestError(ErrorCode.REQUEST_ERROR, "Unavailable."),
     )
 
 
@@ -178,7 +182,7 @@ def test_collect_and_store(repo: UnspecialtyRawDataRepository, status: int) -> N
     identifier = repo.create_snapshot()
     with httpx2.Client(transport=httpx2.MockTransport(respond)) as client:
         collector = UnspecialtyCollector(client)
-        results = collector.collect()
+        results = collector.collect(("blend",))
         first = repo.save_resource(identifier, next(results))
         if status == 503:
             with pytest.raises(CollectionHTTPError):
@@ -188,7 +192,7 @@ def test_collect_and_store(repo: UnspecialtyRawDataRepository, status: int) -> N
             second = repo.save_resource(identifier, next(results))
         manifest = replace(
             snapshot(identifier, first, second, failed=status == 503),
-            scope=collector.scope,
+            scope=("blend",),
         )
         repo.finalize_snapshot(manifest)
     assert repo.read_manifest(identifier).scope == ("blend",)

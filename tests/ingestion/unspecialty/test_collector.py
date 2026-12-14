@@ -7,7 +7,6 @@ import httpx2
 import pytest
 
 from coffee_curation.ingestion.unspecialty import UnspecialtyCollector
-from coffee_curation.ingestion.unspecialty import collector as collector_module
 from coffee_curation.ingestion.unspecialty.errors import (
     CollectionConnectionError,
     CollectionError,
@@ -103,17 +102,11 @@ def collector(
         assert not client.is_closed
 
 
-def test_default_scope_is_read_only(collector: UnspecialtyCollector) -> None:
-    assert collector.scope == ("blend",)
-    with pytest.raises(AttributeError):
-        collector.scope = ("easy",)  # type: ignore[misc]  # Verify runtime enforcement.
-
-
 def test_sequential_bytes_and_metadata(
     collector: UnspecialtyCollector, requests: list[str]
 ) -> None:
     before = datetime.now(UTC)
-    results = collector.collect()
+    results = collector.collect(["blend"])
     assert requests == []
     first = next(results)
     assert requests == [CATALOG]
@@ -144,7 +137,6 @@ def test_sequential_bytes_and_metadata(
     ],
 )
 def test_order_and_duplicates(
-    monkeypatch: pytest.MonkeyPatch,
     collector: UnspecialtyCollector,
     requests: list[str],
     responses: dict[str, httpx2.Response | httpx2.RequestError],
@@ -152,9 +144,7 @@ def test_order_and_duplicates(
     expected: list[str],
 ) -> None:
     responses[CATALOG] = httpx2.Response(200, content=catalog(BLEND, BLEND))
-    monkeypatch.setattr(collector_module, "_CATEGORIES", tuple(categories))
-    assert collector.scope == tuple(dict.fromkeys(categories))
-    assert [item.request_url for item in collector.collect()] == expected
+    assert [item.request_url for item in collector.collect(categories)] == expected
     assert requests == expected
 
 
@@ -180,7 +170,9 @@ def test_disallowed_endpoint(
 ) -> None:
     responses[CATALOG] = httpx2.Response(200, content=catalog(url))
     with pytest.raises(DisallowedEndpointError) as error:
-        list(collector.collect())
+        list(collector.collect(["blend", "single-origin"]))
+    assert error.value.resource.request_url is None
+    assert error.value.resource.name == "products/blend.json"
     assert url not in str(error.value)
     assert requests == [CATALOG]
 
@@ -196,7 +188,6 @@ def test_disallowed_endpoint(
     ],
 )
 def test_discovery_failure(
-    monkeypatch: pytest.MonkeyPatch,
     collector: UnspecialtyCollector,
     requests: list[str],
     responses: dict[str, httpx2.Response | httpx2.RequestError],
@@ -205,8 +196,7 @@ def test_discovery_failure(
     error: type[CollectionError],
 ) -> None:
     responses[CATALOG] = httpx2.Response(200, content=body)
-    monkeypatch.setattr(collector_module, "_CATEGORIES", (slug, "single-origin"))
-    results = collector.collect()
+    results = collector.collect([slug, "single-origin"])
     assert next(results).content == body
     with pytest.raises(error) as caught:
         next(results)
@@ -247,24 +237,29 @@ def test_catalog_failure_stops_and_redacts(
 ) -> None:
     responses[CATALOG] = failure
     with pytest.raises(error) as caught:
-        list(collector.collect())
+        list(collector.collect(["blend"]))
+    info = caught.value.resource
+    assert info.name == "catalog.json"
+    assert info.request_url == CATALOG
+    if isinstance(failure, httpx2.Response):
+        assert info.status_code == failure.status_code
+        assert info.received_at is not None
+        assert info.content_type == failure.headers.get("content-type")
+    else:
+        assert info.received_at is None and info.status_code is None
     assert SECRET not in "".join(traceback.format_exception(caught.value))
     assert requests == [CATALOG]
 
 
 @pytest.mark.parametrize("failed_url", [BLEND, SINGLE])
 def test_detail_failure_preserves_previous_resources(
-    monkeypatch: pytest.MonkeyPatch,
     collector: UnspecialtyCollector,
     requests: list[str],
     responses: dict[str, httpx2.Response | httpx2.RequestError],
     failed_url: str,
 ) -> None:
     responses[failed_url] = httpx2.Response(503, text=SECRET)
-    monkeypatch.setattr(
-        collector_module, "_CATEGORIES", ("blend", "single-origin", "easy")
-    )
-    results = collector.collect()
+    results = collector.collect(["blend", "single-origin", "easy"])
     saved = [next(results)]
     if failed_url == SINGLE:
         saved.append(next(results))
@@ -282,7 +277,6 @@ def test_detail_failure_preserves_previous_resources(
     [("unknown", EndpointDiscoveryError), ("single-origin", InvalidJSONError)],
 )
 def test_late_failure_stops_before_next_category(
-    monkeypatch: pytest.MonkeyPatch,
     collector: UnspecialtyCollector,
     requests: list[str],
     responses: dict[str, httpx2.Response | httpx2.RequestError],
@@ -290,8 +284,7 @@ def test_late_failure_stops_before_next_category(
     error: type[CollectionError],
 ) -> None:
     responses[SINGLE] = httpx2.Response(200, text=SECRET)
-    monkeypatch.setattr(collector_module, "_CATEGORIES", ("blend", slug, "easy"))
-    results = collector.collect()
+    results = collector.collect(["blend", slug, "easy"])
     first, second = next(results), next(results)
     with pytest.raises(error) as caught:
         next(results)

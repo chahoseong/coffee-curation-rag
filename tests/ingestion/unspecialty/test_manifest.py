@@ -6,6 +6,8 @@ from uuid import uuid4
 import pytest
 
 from coffee_curation.ingestion.unspecialty import (
+    ErrorCode,
+    ManifestError,
     ResourceManifest,
     ResourceStatus,
     SnapshotManifest,
@@ -141,7 +143,7 @@ def test_failure_sequence_and_nulls(snapshot: SnapshotManifest) -> None:
         None,
         None,
         ResourceStatus.FAILED,
-        "연결 실패",
+        ManifestError(ErrorCode.REQUEST_ERROR, "연결 실패"),
     )
     skipped = replace(
         failure,
@@ -153,7 +155,7 @@ def test_failure_sequence_and_nulls(snapshot: SnapshotManifest) -> None:
         snapshot,
         resources=(failure, skipped),
         status=SnapshotStatus.FAILED,
-        error="수집 실패",
+        error=ManifestError(ErrorCode.REQUEST_ERROR, "수집 실패"),
     )
     assert SnapshotManifest.from_json(failed.to_json()) == failed
     with pytest.raises(ManifestValidationError):
@@ -170,3 +172,40 @@ def test_failure_sequence_and_nulls(snapshot: SnapshotManifest) -> None:
         replace(failed, resources=snapshot.resources)
     with pytest.raises(ManifestValidationError):
         replace(snapshot, resources=(failure, skipped))
+
+
+@pytest.mark.parametrize("code", list(ErrorCode))
+def test_structured_error(snapshot: SnapshotManifest, code: ErrorCode) -> None:
+    error = ManifestError(code, "Failure.")
+    detail = replace(
+        snapshot.resources[1],
+        status=ResourceStatus.FAILED,
+        error=error,
+        size_bytes=None,
+        sha256=None,
+    )
+    failed = replace(
+        snapshot,
+        status=SnapshotStatus.FAILED,
+        error=error,
+        resources=(snapshot.resources[0], detail),
+    )
+    text = failed.to_json()
+    assert json.loads(text)["error"] == {"code": code.value, "message": "Failure."}
+    assert SnapshotManifest.from_json(text) == failed
+    other = next(value for value in ErrorCode if value != code)
+    with pytest.raises(ManifestValidationError):
+        replace(failed, error=ManifestError(other, "Conflict."))
+    for bad in (
+        "old error",
+        {"message": "missing code"},
+        {"code": code},
+        {"code": "bad", "message": "Failure."},
+        {"code": code, "message": " "},
+        {"code": code, "message": "Failure.", "extra": True},
+    ):
+        data = json.loads(text)
+        data["error"] = bad
+        data["resources"][1]["error"] = bad
+        with pytest.raises(ManifestValidationError):
+            SnapshotManifest.from_json(json.dumps(data))

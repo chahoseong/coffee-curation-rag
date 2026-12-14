@@ -63,11 +63,42 @@ def _parse_time(value: object) -> datetime:
     return datetime.fromisoformat(value)
 
 
-def _check_error(error: str | None, failed: bool) -> None:
-    if failed:
+class ErrorCode(StrEnum):
+    REQUEST_ERROR = "request_error"
+    HTTP_ERROR = "http_error"
+    INVALID_RESPONSE = "invalid_response"
+    DISCOVERY_ERROR = "discovery_error"
+    STORAGE_ERROR = "storage_error"
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestError:
+    code: ErrorCode
+    message: str
+
+    def __post_init__(self) -> None:
+        _require(isinstance(self.code, ErrorCode), "Invalid error code.")
         _require(
-            isinstance(error, str) and bool(error.strip()), "Missing failure reason."
+            isinstance(self.message, str) and bool(self.message.strip()),
+            "Invalid error message.",
         )
+
+
+def _parse_error(value: object) -> ManifestError | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or value.keys() != {"code", "message"}:
+        raise ManifestValidationError("Invalid error fields.")
+    return ManifestError(ErrorCode(value["code"]), value["message"])
+
+
+def expected_resource_paths(scope: tuple[str, ...]) -> tuple[str, ...]:
+    return ("catalog.json", *(f"products/{slug}.json" for slug in scope))
+
+
+def _check_error(error: ManifestError | None, failed: bool) -> None:
+    if failed:
+        _require(isinstance(error, ManifestError), "Missing failure reason.")
     else:
         _require(error is None, "Unexpected failure reason.")
 
@@ -84,7 +115,7 @@ class ResourceManifest:
     sha256: str | None
     etag: str | None
     status: ResourceStatus
-    error: str | None
+    error: ManifestError | None
 
     def __post_init__(self) -> None:
         try:
@@ -170,7 +201,7 @@ class SnapshotManifest:
     scope: tuple[str, ...]
     status: SnapshotStatus
     resources: tuple[ResourceManifest, ...]
-    error: str | None
+    error: ManifestError | None
 
     def __post_init__(self) -> None:
         _require(
@@ -199,7 +230,7 @@ class SnapshotManifest:
             "Invalid resources.",
         )
         # Validate historical snapshots against their own scope, not today's policy.
-        expected = ("catalog.json", *(f"products/{s}.json" for s in self.scope))
+        expected = expected_resource_paths(self.scope)
         _require(
             tuple(r.path for r in self.resources) == expected,
             "Resources do not match scope order.",
@@ -212,6 +243,12 @@ class SnapshotManifest:
                     "Resource after failure.",
                 )
             elif resource.status is ResourceStatus.FAILED:
+                _require(
+                    self.error is not None
+                    and resource.error is not None
+                    and self.error.code == resource.error.code,
+                    "Inconsistent error codes.",
+                )
                 failed = True
             else:
                 _require(
@@ -250,6 +287,7 @@ class SnapshotManifest:
                 for key in ("collected_at", "generated_at"):
                     if item[key] is not None:
                         item[key] = _parse_time(item[key])
+                item["error"] = _parse_error(item["error"])
                 item["status"] = ResourceStatus(item["status"])
                 resources.append(ResourceManifest(**item))
             identifier = UUID(str(data["snapshot_id"]))
@@ -263,7 +301,7 @@ class SnapshotManifest:
                 scope=tuple(data["scope"]),
                 status=SnapshotStatus(data["status"]),
                 resources=tuple(resources),
-                error=data["error"],
+                error=_parse_error(data["error"]),
             )
         except ManifestValidationError:
             raise
