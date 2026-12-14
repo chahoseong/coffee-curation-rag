@@ -28,3 +28,43 @@ class EndpointDiscoveryError(CollectionError):
 
 class DisallowedEndpointError(EndpointDiscoveryError):
     """The endpoint is outside the allowed data URLs."""
+
+
+class RawDataRepositoryError(Exception):
+    """Base error for local snapshot operations."""
+
+
+class InvalidPathError(RawDataRepositoryError):
+    """A path is unsafe or outside the allowed resource layout."""
+
+
+class SnapshotNotFoundError(RawDataRepositoryError):
+    """The requested staging or published snapshot does not exist."""
+
+
+class SnapshotAlreadyExistsError(RawDataRepositoryError):
+    """The snapshot ID is in use."""
+
+
+class ResourceNotFoundError(RawDataRepositoryError):
+    """No completed resource is registered for this path."""
+
+
+class ResourceAlreadyExistsError(RawDataRepositoryError):
+    """A file already occupies the requested resource path."""
+
+
+class ManifestValidationError(RawDataRepositoryError, ValueError):
+    """The manifest violates the snapshot schema."""
+
+
+class ResourceIntegrityError(RawDataRepositoryError):
+    """Stored files disagree with the manifest."""
+
+
+class StorageError(RawDataRepositoryError):
+    """A local file operation failed."""
+
+
+class SnapshotFinalizationError(StorageError):
+    """The snapshot could not be published."""
