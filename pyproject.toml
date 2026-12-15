@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx2>=2.18.1",
+    "jsonschema>=4.26.0",
+    "rfc3986-validator>=0.1.1",
 ]
 
 [project.scripts]
@@ -16,6 +18,7 @@ dev = [
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "types-jsonschema>=4.26.0.20261006",
 ]
 
 [build-system]

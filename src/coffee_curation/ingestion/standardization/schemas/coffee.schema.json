@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Standardized Coffee",
+  "description": "커피 한 건의 표준화 결과와 출처. 선택 속성도 키를 유지하고 미확인 값은 null로, 비어 있는 목록은 []로 표현한다.",
+  "type": "object",
+  "properties": {"source": {"$ref": "#/$defs/Source"}, "coffee": {"$ref": "#/$defs/Coffee"}},
+  "required": ["source", "coffee"],
+  "additionalProperties": false,
+  "$defs": {
+    "Source": {
+      "description": "원본 항목을 식별하고 근거 파일을 찾는 데 필요한 정보",
+      "type": "object",
+      "properties": {
+        "dataset_id": {"$ref": "#/$defs/Text", "description": "독립적으로 수집하고 갱신하는 데이터셋의 식별자"},
+        "snapshot_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "maxLength": 36
+        },
+        "coffee_id": {
+          "description": "같은 스냅샷에서 원본 커피를 식별하는 필드와 값. 필드 이름과 값의 타입은 데이터셋별로 검증한다.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": true
+        },
+        "roastery_id": {
+          "$ref": "#/$defs/OptionalText",
+          "description": "데이터셋의 로스터리 매핑에 사용할 외부 식별자. 원본에서 확인할 수 없으면 null로 둔다."
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Text",
+            "pattern": "^(?![A-Za-z][A-Za-z0-9+.\\-]*:)(?!.*(?:^|/)(?:\\.{1,2}|\\s+)(?:/|$))(?!.*[\\x00-\\x1f\\x7f])[^/\\\\]+(?:/[^/\\\\]+)*$"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "원본 스냅샷 기준 상대 경로. 각 경로가 Manifest에서 정상 수집된 파일을 가리키는지 별도로 확인한다."
+        }
+      },
+      "required": ["dataset_id", "snapshot_id", "coffee_id", "roastery_id", "resources"],
+      "additionalProperties": false
+    },
+    "Coffee": {
+      "description": "외부 큐레이션이 있는 원두 한 종류. 내부 커피 식별자와 로스터리 연결은 저장 과정에서 처리한다.",
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/$defs/Text", "description": "출처의 커피명"},
+        "english_name": {"$ref": "#/$defs/OptionalText"},
+        "composition_type": {"enum": ["SINGLE_ORIGIN", "BLEND", null]},
+        "is_decaf": {"type": ["boolean", "null"]},
+        "roast_level": {
+          "enum": ["LIGHT", "MEDIUM_LIGHT", "MEDIUM", "MEDIUM_DARK", "DARK", null]
+        },
+        "original_roast_level": {
+          "$ref": "#/$defs/OptionalText",
+          "description": "출처의 배전도 명칭. 표준 분류에 매핑되지 않아도 원본 명칭을 유지한다."
+        },
+        "bean_components": {"type": "array", "items": {"$ref": "#/$defs/BeanComponent"}},
+        "curation": {"$ref": "#/$defs/Curation"},
+        "purchase_info": {"anyOf": [{"$ref": "#/$defs/PurchaseInfo"}, {"type": "null"}]}
+      },
+      "required": [
+        "name",
+        "english_name",
+        "composition_type",
+        "is_decaf",
+        "roast_level",
+        "original_roast_level",
+        "bean_components",
+        "curation",
+        "purchase_info"
+      ],
+      "additionalProperties": false,
+      "if": {"properties": {"original_roast_level": {"type": "null"}}},
+      "then": {"properties": {"roast_level": {"type": "null"}}}
+    },
+    "BeanComponent": {
+      "description": "원두 한 종류의 생산 정보와 배합 비율. 배합 비율만 확인된 항목도 허용한다.",
+      "type": "object",
+      "properties": {
+        "country_code": {
+          "type": ["string", "null"],
+          "pattern": "^[A-Z]{2}$",
+          "maxLength": 2,
+          "description": "생산국의 ISO 3166-1 alpha-2 코드"
+        },
+        "region": {"$ref": "#/$defs/OptionalText"},
+        "farm": {"$ref": "#/$defs/OptionalText"},
+        "processing_facility": {"$ref": "#/$defs/OptionalText"},
+        "producer": {"$ref": "#/$defs/OptionalText"},
+        "varieties": {"$ref": "#/$defs/TextList"},
+        "process": {"$ref": "#/$defs/OptionalText"},
+        "altitude": {"anyOf": [{"$ref": "#/$defs/AltitudeRange"}, {"type": "null"}]},
+        "lot": {"$ref": "#/$defs/OptionalText"},
+        "ratio_percent": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "출처에 명시된 비율만 기록한다. 합계가 100%를 넘으면 처리 단계에서 경고한다."
+        }
+      },
+      "required": [
+        "country_code",
+        "region",
+        "farm",
+        "processing_facility",
+        "producer",
+        "varieties",
+        "process",
+        "altitude",
+        "lot",
+        "ratio_percent"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "properties": {
+          "country_code": {"type": "null"},
+          "region": {"type": "null"},
+          "farm": {"type": "null"},
+          "processing_facility": {"type": "null"},
+          "producer": {"type": "null"},
+          "varieties": {"maxItems": 0},
+          "process": {"type": "null"},
+          "altitude": {"type": "null"},
+          "lot": {"type": "null"},
+          "ratio_percent": {"type": "null"}
+        }
+      }
+    },
+    "AltitudeRange": {
+      "description": "미터 단위 재배 고도. 두 값이 모두 있으면 Python에서 최솟값이 최댓값 이하인지 확인한다.",
+      "type": "object",
+      "properties": {
+        "min_meters": {"type": ["number", "null"]},
+        "max_meters": {"type": ["number", "null"]}
+      },
+      "required": ["min_meters", "max_meters"],
+      "additionalProperties": false,
+      "anyOf": [
+        {"properties": {"min_meters": {"type": "number"}}},
+        {"properties": {"max_meters": {"type": "number"}}}
+      ]
+    },
+    "Curation": {
+      "description": "컵 노트와 설명 중 하나 이상에 유효한 내용이 있어야 한다.",
+      "type": "object",
+      "properties": {
+        "headline": {"$ref": "#/$defs/TextList"},
+        "cup_notes": {"$ref": "#/$defs/TextList", "description": "수식어, 순서와 중복을 보존한 컵 노트"},
+        "ratings": {"type": "array", "items": {"$ref": "#/$defs/CurationRating"}},
+        "description": {"$ref": "#/$defs/TextList"},
+        "story": {"$ref": "#/$defs/TextList"}
+      },
+      "required": ["headline", "cup_notes", "ratings", "description", "story"],
+      "additionalProperties": false,
+      "anyOf": [
+        {"properties": {"cup_notes": {"minItems": 1}}},
+        {"properties": {"description": {"minItems": 1}}}
+      ]
+    },
+    "CurationRating": {
+      "description": "출처의 수치와 척도를 보존한다. Python에서 점수가 척도 범위 안에 있는지, 제공된 최솟값이 최댓값보다 작은지 확인한다.",
+      "type": "object",
+      "properties": {
+        "label": {"$ref": "#/$defs/Text"},
+        "value": {"type": "number"},
+        "min_value": {"type": ["number", "null"], "description": "출처에 최솟값이 없으면 null로 둔다."},
+        "max_value": {"type": "number"}
+      },
+      "required": ["label", "value", "min_value", "max_value"],
+      "additionalProperties": false
+    },
+    "PurchaseInfo": {
+      "description": "실제 판매처와 판매 페이지를 확인한 경우에만 기록한다. 옵션은 비어 있을 수 있다.",
+      "type": "object",
+      "properties": {
+        "retailer_name": {"$ref": "#/$defs/Text"},
+        "page_url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https?://[^\\s/?#]+(?:[/?#]\\S*)?$",
+          "description": "판매 페이지 주소. 장바구니에 상품을 추가하는 링크는 가공 단계에서 제외한다."
+        },
+        "available": {"type": ["boolean", "null"]},
+        "options": {"type": "array", "items": {"$ref": "#/$defs/PurchaseOption"}}
+      },
+      "required": ["retailer_name", "page_url", "available", "options"],
+      "additionalProperties": false
+    },
+    "PurchaseOption": {
+      "description": "같은 옵션의 중량과 가격, 통화를 함께 기록한다.",
+      "type": "object",
+      "properties": {
+        "weight_grams": {"type": "integer", "minimum": 1},
+        "price": {
+          "type": "number",
+          "minimum": 0,
+          "description": "할인 적용 후 실제 판매가. 무료로 확인한 경우에만 0을 기록한다."
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "maxLength": 3,
+          "description": "ISO 4217 알파벳 코드"
+        },
+        "available": {
+          "type": ["boolean", "null"],
+          "description": "수집 시점의 옵션별 판매 가능 여부. 미확인은 null, 품절은 false로 기록한다."
+        }
+      },
+      "required": ["weight_grams", "price", "currency", "available"],
+      "additionalProperties": false
+    },
+    "Text": {"type": "string", "pattern": "\\S"},
+    "OptionalText": {"type": ["string", "null"], "pattern": "\\S"},
+    "TextList": {"type": "array", "items": {"$ref": "#/$defs/Text"}}
+  },
+  "examples": [
+    {
+      "source": {
+        "dataset_id": "example-monthly",
+        "snapshot_id": "0b2fa225-7c2f-4785-b74d-4bd929350aca",
+        "coffee_id": {"productNo": 101, "code": "no7"},
+        "roastery_id": null,
+        "resources": ["catalog.json", "products/blend.json"]
+      },
+      "coffee": {
+        "name": "예시 블렌드",
+        "english_name": null,
+        "composition_type": "BLEND",
+        "is_decaf": null,
+        "roast_level": "MEDIUM",
+        "original_roast_level": "Medium",
+        "bean_components": [
+          {
+            "country_code": null,
+            "region": null,
+            "farm": null,
+            "processing_facility": null,
+            "producer": null,
+            "varieties": [],
+            "process": null,
+            "altitude": null,
+            "lot": null,
+            "ratio_percent": 30
+          }
+        ],
+        "curation": {
+          "headline": [],
+          "cup_notes": ["살구", "꿀"],
+          "ratings": [{"label": "산미", "value": 3.5, "min_value": null, "max_value": 5}],
+          "description": [],
+          "story": []
+        },
+        "purchase_info": null
+      }
+    }
+  ]
+}
