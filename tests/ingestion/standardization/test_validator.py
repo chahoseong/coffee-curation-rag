@@ -144,6 +144,41 @@ def test_schema_only(record: Record) -> None:
     validate_coffee_schema(record)
 
 
+@pytest.mark.parametrize(
+    "altitude",
+    [
+        None,
+        {"min_meters": 1800, "max_meters": None},
+        {"min_meters": None, "max_meters": 2000},
+    ],
+)
+def test_valid_altitude(record: Record, altitude: object) -> None:
+    record["coffee"]["bean_components"][0]["altitude"] = altitude
+    validate_coffee_schema(record)
+
+
+@pytest.mark.parametrize(
+    ("altitude", "message"),
+    [
+        ("1800m", "Expected an object or null."),
+        ([], "Expected an object or null."),
+        (1800, "Expected an object or null."),
+        (
+            {"min_meters": None, "max_meters": None},
+            "Provide at least one altitude bound.",
+        ),
+    ],
+)
+def test_invalid_altitude(record: Record, altitude: object, message: str) -> None:
+    record["coffee"]["bean_components"][0]["altitude"] = altitude
+    with pytest.raises(CoffeeValidationError) as exc:
+        validate_coffee_schema(record)
+    (issue,) = exc.value.issues
+    assert issue.path == ("coffee", "bean_components", 0, "altitude")
+    assert issue.keyword == "anyOf"
+    assert issue.message == message
+
+
 def test_optional_values(record: Record) -> None:
     coffee = record["coffee"]
     coffee["bean_components"][0]["altitude"]["min_meters"] = None

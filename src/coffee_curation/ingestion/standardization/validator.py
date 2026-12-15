@@ -94,7 +94,7 @@ def _issues(error: ValidationError) -> Iterator[ValidationIssue]:
             return
         if path[-1:] == ("curation",):
             message = "Provide at least one cup note or description."
-        elif path[-1:] == ("altitude",):
+        elif path[-1:] == ("altitude",) and isinstance(instance, dict):
             message = "Provide at least one altitude bound."
         else:
             message = "Expected an object or null."
