@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from coffee_curation.ingestion.raw_data_repository import RawDataRepository
+from coffee_curation.ingestion.repositories.raw_data import RawDataRepository
 
 
 def test_snapshot_round_trip_and_read_only_access(tmp_path: Path) -> None:
