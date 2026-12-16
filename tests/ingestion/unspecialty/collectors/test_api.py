@@ -61,7 +61,7 @@ def test_collects_each_file_on_demand_across_price_lists(
     bodies = {
         CATALOG: json.dumps(catalog, indent=4).encode() + b"\r\n",
         BLEND: ' { "label": "블렌드" }\n'.encode(),
-        NEW_CATEGORY: b'{ "products": [] }',
+        NEW_CATEGORY: b'{ "products": [], "values": [3.14, null, "NaN"] }',
         PEPPER: b'{"label":"\\ud6c4\\ucd94"}',
     }
     requested = mock_api(
@@ -109,6 +109,9 @@ def test_empty_catalog_returns_only_catalog(
         (httpx2.Response(206, json={}), "206"),
         (httpx2.ReadTimeout("read timed out"), "read timed out"),
         (httpx2.Response(200, content=b"<html>error</html>"), "JSON"),
+        (httpx2.Response(200, content=b'{"value": NaN}'), "JSON"),
+        (httpx2.Response(200, content=b'{"value": Infinity}'), "JSON"),
+        (httpx2.Response(200, content=b'{"value": -Infinity}'), "JSON"),
         (httpx2.Response(302, headers={"Location": "https://example.org/"}), "302"),
     ],
 )
@@ -138,10 +141,19 @@ def test_detail_failure_preserves_prior_results_and_stops(
     assert requested == [CATALOG, BLEND, NEW_CATEGORY]
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"{",
+        b'{"sources": [], "value": NaN}',
+        b'{"sources": [], "value": Infinity}',
+        b'{"sources": [], "value": -Infinity}',
+    ],
+)
 def test_invalid_catalog_json_fails_before_returning_data(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, content: bytes
 ) -> None:
-    requested = mock_api(monkeypatch, {CATALOG: httpx2.Response(200, content=b"{")})
+    requested = mock_api(monkeypatch, {CATALOG: httpx2.Response(200, content=content)})
     with pytest.raises(CollectionError, match="JSON") as exc:
         next(UnspecialtyApiCollector().collect())
     assert CATALOG in str(exc.value)
@@ -179,6 +191,8 @@ def test_missing_discovery_field_reports_location(
         "https://api.unspecialty.com/ai/products/../cart.json",
         "https://api.unspecialty.com/ai/products/%2e%2e%2fcart.json",
         BLEND + "?cart=1",
+        BLEND + "?token=private-test-token",
+        "https://user:test-password@api.unspecialty.com/ai/products/blend.json",
     ],
 )
 def test_rejects_out_of_scope_file_before_request(
@@ -196,5 +210,7 @@ def test_rejects_out_of_scope_file_before_request(
     assert next(results).source_url == BLEND
     with pytest.raises(CollectionError) as exc:
         next(results)
-    assert file in str(exc.value)
+    assert str(exc.value) == (
+        f"{CATALOG} - invalid detail URL at sources[0].categories[1].file"
+    )
     assert requested == [CATALOG, BLEND]

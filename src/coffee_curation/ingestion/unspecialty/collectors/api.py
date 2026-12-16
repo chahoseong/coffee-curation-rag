@@ -3,6 +3,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Never
 
 import httpx2
 
@@ -55,9 +56,13 @@ def _fetch(client: httpx2.Client, url: str) -> UnspecialtyApiData:
     )
 
 
+def _reject_nonstandard_number(value: str) -> Never:
+    raise ValueError(f"non-standard number {value}")
+
+
 def _parse_json(data: UnspecialtyApiData) -> object:
     try:
-        return json.loads(data.content)
+        return json.loads(data.content, parse_constant=_reject_nonstandard_number)
     except (ValueError, RecursionError) as error:
         raise CollectionError(f"{data.source_url} - invalid JSON: {error}") from error
 
@@ -78,7 +83,7 @@ def _detail_urls(catalog: object) -> Iterator[str]:
             url = category.get("file") if isinstance(category, dict) else None
             if not isinstance(url, str) or not _DETAIL_URL.fullmatch(url):
                 raise CollectionError(
-                    f"{_CATALOG_URL} - invalid detail URL at {location}[{j}].file: {url!r}"
+                    f"{_CATALOG_URL} - invalid detail URL at {location}[{j}].file"
                 )
             if url not in seen:
                 seen.add(url)
