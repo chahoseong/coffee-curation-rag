@@ -4,10 +4,20 @@ version = "0.1.0"
 description = "실제 커피 상품 정보를 활용하는 커피 큐레이션 RAG 프로젝트"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "beautifulsoup4>=4.13,<5",
+    "filelock>=3.18,<4",
+    "httpx2>=2.18,<3",
+    "pydantic>=2.11,<3",
+]
 
 [project.scripts]
 coffee-ingestion = "coffee_curation.ingestion.cli:main"
+
+[project.optional-dependencies]
+browser = [
+    "playwright>=1.54,<2",
+]
 
 [dependency-groups]
 dev = [

@@ -225,3 +225,6 @@ __marimo__/
 # Track only the collection manifest in each Unspecialty snapshot.
 /data/store/unspecialty/snapshots/*/*
 !/data/store/unspecialty/snapshots/*/manifest.json
+
+# Collection artifacts, run logs and locks
+/data/raw/
