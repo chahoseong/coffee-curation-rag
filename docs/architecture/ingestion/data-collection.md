@@ -174,4 +174,4 @@ sequenceDiagram
 | 기존 소스에 새로운 접근 방식 추가 | 공통 접근 기능은 Data Access에 두고 호출 순서와 검증은 해당 Collector에 둔다. 원본 표현 방식이 추가되면 [저장 형식의 호환성](../storage/raw-data-store.md#74-versioning-and-compatibility)도 검토한다. |
 | 탐색과 식별에 영향이 없는 향미 표현 변경 | 해당 소스의 Data Extraction 규칙을 조정한다. |
 
-새 수집기의 등록 예시는 [데이터 소스 추가 가이드](../../guides/ingestion/adding-data-sources.md#4-registering-a-data-source)에서 확인할 수 있다.
+새 수집기의 등록 절차는 [데이터 소스 추가 가이드](../../guides/ingestion/adding-data-sources.md#4-declaring-and-registering-a-source)에서 확인할 수 있다.
