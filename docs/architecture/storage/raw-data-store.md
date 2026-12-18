@@ -39,7 +39,7 @@ Snapshot은 한 소스의 한 번의 수집 시도에 대한 기록이다. 고�
 
 ### 4.4. Artifact
 
-Artifact는 독립적으로 다시 읽을 수 있는 원본 한 건이다. 스냅샷 안에서 고유한 ID를 부여하고, 작업의 `artifact_id`로 참조한다. 상품 하나의 상세 HTML과 WebMCP 등의 도구 결과는 각각 별도 Artifact다. 한 카탈로그 파일은 여러 상품을 포함해도 하나의 Artifact다.
+Artifact는 독립적으로 다시 읽을 수 있는 원본 한 건이다. 스냅샷 안에서 고유한 ID를 부여하고, 작업의 `artifact_id`로 참조한다. 상품 상세 HTML, 옵션 선택 결과, 본문 첨부 이미지는 각각 별도 Artifact다. 한 카탈로그 파일은 여러 상품을 포함해도 하나의 Artifact다.
 
 ### 4.5. Collection Task and Attempt
 
@@ -106,7 +106,7 @@ data/raw/
 접근 수단에 따라 출처 정보도 달라진다.
 
 - **HTTP**: 요청과 최종 URL 및 상태를 남긴다.
-- **WebMCP**: 도구명과 입력값, 입력 스키마 해시 및 직렬화 방식을 남긴다.
+- 이전 수집기가 기록한 WebMCP 결과는 기존 `tool-result` 형식으로 읽을 수 있다.
 - **DOM 관찰**: 옵션 조합과 화면 표시 결과를 남긴다.
 
 필드별 형식과 참조 제약은 [저장 모델](../../../src/coffee_curation/ingestion/models.py)에 정의한다.
@@ -127,7 +127,11 @@ Collection Pipeline이 소스 잠금을 얻으면 [Raw Data Repository](../../..
 
 ### 6.3. Snapshot Retrieval
 
-`list`로 소스별 Manifest를 확인한 뒤 `open`에 읽을 스냅샷 ID를 지정한다. `open`은 먼저 `verify`로 저장 형식과 원본 무결성을 확인하고 아래 조건을 적용한다.
+가공 단계에서는 `select(source)`로 검증된 스냅샷과 건너뛴 후보의 사유를 받는다. 전체 범위 완료본을 `finished_at` 내림차순으로 검토하며 동률이면 더 큰 스냅샷 UUID를 먼저 확인한다. Manifest가 손상돼 시각을 읽을 수 없는 항목은 별도로 기록한다. 표본, 불완전한 결과, 기한이 지난 원본, 무결성 검사 실패본은 건너뛴다. 후보가 없으면 `NoUsableSnapshot`으로 사유를 전달한다.
+
+`select(source, snapshot_id)`는 소스와 지정한 ID를 대조하고 실패 시 다른 원본으로 대체하지 않는다. 모든 조회는 저장된 수집기 버전의 완료 기준을 유지한다.
+
+`list`로 목록을 확인하고 `open`으로 특정 ID를 직접 열 수도 있다. `open`은 먼저 `verify`로 저장 형식과 원본 무결성을 확인하고 아래 조건을 적용한다.
 
 | 조회 조건 | 열 수 있는 스냅샷 |
 | --- | --- |

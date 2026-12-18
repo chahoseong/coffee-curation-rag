@@ -53,7 +53,7 @@ Coffee Curation System은 커피 관련 지식과 상품 정보를 활용하여 
 
 | 외부 시스템 | 연동 방식 |
 | --- | --- |
-| Coffee Data Sources | HTTPS로 API와 웹 페이지를 조회한다. 소스에 따라 브라우저에서 WebMCP 도구를 호출하거나 옵션 선택 결과를 관찰한다. |
+| Coffee Data Sources | HTTPS로 API와 웹 페이지를 조회한다. 소스에 따라 브라우저에서 렌더링된 상품 설명과 옵션 선택 결과를 관찰한다. |
 | AI Model Service | HTTPS로 텍스트 생성과 임베딩을 요청한다. |
 
 ## 4. Solution Strategy
