@@ -3,7 +3,6 @@
 import json
 import socket
 from collections.abc import Callable, Iterator
-from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -18,13 +17,18 @@ from coffee_curation.ingestion.access import (
 )
 from coffee_curation.ingestion.cli import main
 from coffee_curation.ingestion.collectors.bean_brothers import shop
-from coffee_curation.ingestion.collectors.unspecialty import all_beans, wolpick
+from coffee_curation.ingestion.collectors.unspecialty import (
+    all_beans,
+    storefront,
+    wolpick,
+)
 from coffee_curation.ingestion.contracts import Source
 from coffee_curation.ingestion.models import (
     Captured,
     Discovered,
     Discovery,
     Event,
+    Failed,
     Finished,
     Payload,
     Scope,
@@ -249,26 +253,12 @@ def test_pagination_before_filter(repo: Repository, total: int) -> None:
         repo.open(m.snapshot_id, allow_sample=True)
 
 
-def uns_list() -> httpx2.Response:
-    return html(
-        '<div id="product-data-source"><li class="hidden-product-item"><span class="pno">1184</span><span class="psummary">U:{"group":"single"}:U</span></li></div>'
-    )
-
-
-def uns(r: httpx2.Request) -> httpx2.Response:
-    return (
-        uns_list()
-        if str(r.url) == all_beans.ALL
-        else html('<div id="prdDetail" data-product-no="1184">설명</div>')
-    )
-
-
 @pytest.mark.parametrize("status", [200, 302, 403])
 def test_invalid_page_and_isolation(repo: Repository, status: int) -> None:
     def get(r: httpx2.Request) -> httpx2.Response:
-        if str(r.url) == all_beans.ALL:
-            return uns_list()
-        if str(r.url) == all_beans.UNS_DETAIL + "1184":
+        if str(r.url) == shop.SHOP:
+            return shop_listing([2], 1, 1)
+        if str(r.url) == shop.BB_DETAIL + "2":
             return httpx2.Response(
                 status,
                 content=b"home",
@@ -279,24 +269,26 @@ def test_invalid_page_and_isolation(repo: Repository, status: int) -> None:
             )
         return api(r)
 
-    assert batch(repo, Request([U, W]), get)["exit_code"] == 1
-    assert next(repo.list(U)).status == "partial"
+    assert batch(repo, Request([B, W]), get)["exit_code"] == 1
+    assert next(repo.list(B)).status == "partial"
     assert next(repo.list(W)).status == "complete"
 
 
 def test_probe_leaves_no_snapshot(repo: Repository) -> None:
-    assert batch(repo, Request([U], probe=True), uns)["exit_code"] == 0
+    assert batch(repo, Request([W], probe=True), api)["exit_code"] == 0
     assert not list(repo.root.rglob("*.bin")) and not list(repo.root.rglob("*.json"))
 
 
 def test_existing_v1_retention_is_enforced(repo: Repository) -> None:
-    batch(repo, Request([U]), uns)
+    batch(repo, Request([W]), api)
     m = next(repo.list())
-    path = repo.root / U / "snapshots" / str(m.snapshot_id) / "manifest.json"
+    path = repo.root / W / "snapshots" / str(m.snapshot_id) / "manifest.json"
     data = json.loads(path.read_bytes())
     data.update(policy_ref="legacy-fixture", retain_until="2099-01-01T00:00:00Z")
     path.write_text(json.dumps(data))
-    assert repo.open(m.snapshot_id).read("000001") == uns_list().content
+    assert (
+        json.loads(repo.open(m.snapshot_id).read("000001"))["sources"][0] == listing()
+    )
     data["retain_until"] = "2001-01-01T00:00:00Z"
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="retention expired"):
@@ -317,9 +309,9 @@ def test_existing_v1_retention_is_enforced(repo: Repository) -> None:
     ],
 )
 def test_reject_damage(repo: Repository, damage: str) -> None:
-    batch(repo, Request([U]), uns)
+    batch(repo, Request([W]), api)
     m = next(repo.list())
-    directory = repo.root / U / "snapshots" / str(m.snapshot_id)
+    directory = repo.root / W / "snapshots" / str(m.snapshot_id)
     path = directory / "manifest.json"
     data = json.loads(path.read_bytes())
     artifact = directory / m.artifacts[0].path
@@ -427,82 +419,18 @@ def test_locked_and_staging(repo: Repository, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize(
-    ("total", "warning", "problem"),
-    [
-        (1, False, None),
-        (85, False, "incomplete-variants"),
-        (1, True, "incomplete-variants"),
-    ],
-)
-def test_tool_blocks(total: int, warning: bool, problem: str | None) -> None:
-    data = {
-        "product_no": 776,
-        "variants_simple": [{"variant_code": "a"}],
-        "variants_truncated": False,
-        "variants_total": total,
-    }
-    blocks = [{"text": json.dumps(data)}]
-    if warning:
-        blocks.append({"text": "one of many"})
-    body = json.dumps({"content": blocks}).encode()
-    assert all_beans.validate_tool(body, "776") == problem
-    assert all_beans.validate_tool(body, "408") == "tool-identity"
-
-
-@pytest.mark.parametrize(
     "flags",
     [
         ["--limit", "0"],
         ["--source", U],
         ["--with", "option-dom"],
-        ["--with", "webmcp", "--with", "webmcp"],
+        ["--with", "webmcp"],
     ],
 )
 def test_cli_contract(flags: list[str]) -> None:
     with pytest.raises(SystemExit) as e:
         main(["collect", "--source", U, *flags])
     assert e.value.code == 2
-
-
-def test_mixed_browser_failure_keeps_original_html(
-    repo: Repository, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def mixed(access: Access, url: str, ref: str, key: str) -> Iterator[Event]:
-        yield Captured(
-            key,
-            Payload(
-                b'{"content":[]}',
-                "application/json",
-                {},
-                representation="tool-result",
-                access="webmcp",
-            ),
-            "incomplete-variants",
-        )
-
-    def unavailable(access: Access, url: str, ref: str, key: str) -> Iterator[Event]:
-        raise AccessError("missing-observation")
-
-    monkeypatch.setitem(all_beans.OBSERVATIONS, "extra", unavailable)
-    monkeypatch.setitem(all_beans.OBSERVATIONS, "webmcp", mixed)
-    features = ("extra", "webmcp")
-    monkeypatch.setitem(
-        SOURCES, "unspecialty/sample", replace(SOURCES[U], features=features)
-    )
-    assert (
-        batch(repo, Request(["unspecialty/sample"], features=features), uns)[
-            "exit_code"
-        ]
-        == 1
-    )
-    m = next(repo.list())
-    assert m.status == "partial" and len(m.artifacts) == 3
-    assert repo.open(m.snapshot_id, diagnostic=True).read("000002").startswith(b"<div")
-    assert m.artifacts[-1].representation == "tool-result"
-    assert [t.reason for t in m.tasks if t.status == "failed"] == [
-        "missing-observation",
-        "incomplete-variants",
-    ]
 
 
 def test_sensitive_body_never_written(repo: Repository) -> None:
@@ -522,15 +450,15 @@ def test_sensitive_body_never_written(repo: Repository) -> None:
 
 
 def test_revocation(repo: Repository) -> None:
-    batch(repo, Request([U]), uns)
+    batch(repo, Request([W]), api)
     m = next(repo.list())
     reader = repo.open(m.snapshot_id)
-    (repo.root / U / "REVOKED").touch()
+    (repo.root / W / "REVOKED").touch()
     with pytest.raises(ValueError):
         reader.read("000001")
     with pytest.raises(ValueError):
         repo.open(m.snapshot_id)
-    assert batch(repo, Request([U], probe=True), uns)["exit_code"] == 1
+    assert batch(repo, Request([W], probe=True), api)["exit_code"] == 1
 
 
 def test_cli_offline_replay(
@@ -671,3 +599,87 @@ def test_select_cli(
     assert picked["snapshot_id"] == str(next(repo.list(W)).snapshot_id)
     assert main([*command, "--snapshot", picked["snapshot_id"]]) == 0
     assert json.loads(capsys.readouterr().out) == picked
+
+
+IMAGE = "https://unspecialty.com/web/upload/NNEditor/20260329/coffee.jpg"
+
+
+@pytest.mark.parametrize(
+    "failure", ["", "image", "truncated", "offer", "detail", "repeated", "invalid-end"]
+)
+def test_numbered_pages_and_independent_products(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    seen: list[str] = []
+    attempts = []
+
+    def listing_page(*numbers: str) -> httpx2.Response:
+        items = "".join(
+            f'<li class="hidden-product-item"><span class="pno">{x}</span></li>'
+            for x in numbers
+        )
+        return html(
+            f'<div id="product-data-source">{items}</div><div data-island="all-beans-page"></div>'
+        )
+
+    def respond(r: httpx2.Request) -> httpx2.Response:
+        u = str(r.url)
+        if u == all_beans.ALL:
+            return listing_page("1")
+        if u == all_beans.ALL + "&page=2":
+            return listing_page("1", "2")
+        if u == all_beans.ALL + "&page=3":
+            if failure == "repeated":
+                return listing_page("1", "2")
+            if failure == "invalid-end":
+                return html("<div>error</div>")
+            return listing_page()
+        assert u == IMAGE
+        attempts.append(u)
+        if len(attempts) == 1:
+            return httpx2.Response(503)
+        if failure == "image":
+            return html("error")
+        return httpx2.Response(
+            200,
+            content=b"\xff\xd8\xffsample"
+            + (b"" if failure == "truncated" else b"\xff\xd9"),
+            headers={"content-type": "image/jpeg"},
+        )
+
+    def observe(a: Access, ref: str) -> storefront.Product | Failed:
+        seen.append(ref)
+        if failure == "detail" and ref == "1":
+            return Failed(ref, "product-identity")
+        url = all_beans.UNS_DETAIL + ref
+        result = storefront.Product(
+            storefront.dom(f'<img src="{IMAGE}">', url), [IMAGE]
+        )
+        if failure == "offer" and ref == "1":
+            result.offer_error = "invalid-offer"
+        else:
+            result.offers.append(storefront.dom("<span>sold out</span>", url))
+        return result
+
+    monkeypatch.setattr(all_beans, "observe", observe)
+    batch(repo, Request([U]), respond)
+    assert seen == ["1", "2"] and attempts == [IMAGE, IMAGE]
+    m = next(repo.list(U))
+    assert m.status == ("partial" if failure else "complete")
+    assert m.discovery.observed == 2
+    (image,) = [t for t in m.tasks if t.role == "image"]
+    assert image.ref == IMAGE and image.parents == (
+        ["2"] if failure == "detail" else ["1", "2"]
+    )
+    assert [t.result for t in image.attempts] == ["503", "200"]
+    if not failure:
+        assert image.artifact_id
+        assert (
+            repo.select(U).snapshot.read(image.artifact_id)
+            == b"\xff\xd8\xffsample\xff\xd9"
+        )
+    else:
+        with pytest.raises(NoUsableSnapshot):
+            repo.select(U)
+        assert any(t.role == "product" and t.status == "succeeded" for t in m.tasks)
+        repo.open(m.snapshot_id, diagnostic=True)

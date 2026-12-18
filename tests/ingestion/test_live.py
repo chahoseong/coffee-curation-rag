@@ -22,7 +22,7 @@ from coffee_curation.ingestion.repository import Repository, Snapshot
     ("source", "roles"),
     [
         ("unspecialty/wolpick", {"catalog", "category"}),
-        ("unspecialty/all-beans", {"listing", "product"}),
+        ("unspecialty/all-beans", {"listing", "product", "offer"}),
         ("bean-brothers/shop", {"listing", "product"}),
     ],
 )

@@ -20,15 +20,19 @@ def load(page: "Page", url: str, access: Access) -> None:
 
 
 @contextmanager
-def open_page(access: Access, url: str) -> Iterator["Page"]:
+def browser_page(access: Access, url: str) -> Iterator["Page"]:
+    """Allow a collector to observe responses starting with the first navigation."""
     access.check(url)
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import Error, sync_playwright
     except ImportError as exc:
         raise AccessError("browser-extra-missing") from exc
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="chrome", headless=True)
+            try:
+                browser = pw.chromium.launch(channel="chrome", headless=True)
+            except Error as exc:
+                raise AccessError("browser-launch-failed") from exc
             try:
                 page = browser.new_page(service_workers="block")
                 page.set_default_timeout(30000)
@@ -46,7 +50,6 @@ def open_page(access: Access, url: str) -> Iterator["Page"]:
                         else route.continue_()
                     ),
                 )
-                load(page, url, access)
                 yield page
             finally:
                 browser.close()
@@ -54,3 +57,10 @@ def open_page(access: Access, url: str) -> Iterator["Page"]:
         raise
     except Exception as exc:
         raise AccessError("browser-" + type(exc).__name__) from exc
+
+
+@contextmanager
+def open_page(access: Access, url: str) -> Iterator["Page"]:
+    with browser_page(access, url) as page:
+        load(page, url, access)
+        yield page
