@@ -180,7 +180,7 @@ def shop_html(no: int) -> httpx2.Response:
 
 def shop_listing(ids: list[int], total: int, next_page: int) -> httpx2.Response:
     links = "".join(
-        f'<li class="goods_list_item"><div class="item_tit_box"><a href="?goods_view=1&goodsNo={i}">{"세트" if i == 1 else "원두"}</a></div></li>'
+        f'<li class="goods_list_item"><div class="item_tit_box"><a href="?goods_view=1&goodsNo={i}"><p class="item_name">{"세트" if i == 1 else "원두"}</p></a></div></li>'
         for i in ids
     )
     return html(

@@ -44,7 +44,8 @@ def shop(doc: BeautifulSoup) -> Page:
         ref = q["goodsNo"][0]
         if not re.fullmatch("[1-9][0-9]*", ref):
             raise ValueError("invalid number")
-        name = link.get_text(" ", strip=True)
+        title = link.select_one(".item_name")
+        name = title.get_text(" ", strip=True) if title else ""
         if not name:
             raise ValueError("missing name")
         result[ref] = "set" if re.search(r"세트|\d+\s*종|드립백", name) else None
@@ -187,4 +188,4 @@ def collect(access: Access, scope: Scope) -> Iterator[Event]:
     )
 
 
-SOURCE = Source(collect, allowed, "category-count", tuple(OBSERVATIONS))
+SOURCE = Source(collect, allowed, "category-count", tuple(OBSERVATIONS), version="1.1")
