@@ -8,7 +8,7 @@ import httpx2
 
 from .pipeline import Request, run
 from .registry import SOURCES
-from .repository import Repository
+from .repository import NoUsableSnapshot, Repository
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -42,6 +42,15 @@ def build_parser() -> argparse.ArgumentParser:
         "snapshots", allow_abbrev=False, help="List committed snapshots"
     )
     snapshots.add_argument("--source", choices=SOURCES)
+    select = commands.add_parser(
+        "select",
+        allow_abbrev=False,
+        help="Select a verified snapshot for processing offline",
+    )
+    select.add_argument("--source", required=True, choices=SOURCES)
+    select.add_argument(
+        "--snapshot", type=UUID, help="Require this exact snapshot, without fallback"
+    )
     verify = commands.add_parser(
         "verify", allow_abbrev=False, help="Verify one local snapshot offline"
     )
@@ -57,7 +66,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         repo = Repository()
-        if args.command == "verify":
+        if args.command == "select":
+            try:
+                selection = repo.select(args.source, args.snapshot)
+            except NoUsableSnapshot as exc:
+                print(
+                    json.dumps(
+                        {
+                            "source": args.source,
+                            "error": "no-usable-snapshot",
+                            "skipped": exc.skipped,
+                        }
+                    )
+                )
+                return 1
+            m = selection.snapshot.manifest
+            print(
+                json.dumps(
+                    {
+                        "source": m.source,
+                        "snapshot_id": str(m.snapshot_id),
+                        "finished_at": m.finished_at.isoformat(),
+                        "collector_version": m.collector_version,
+                        "skipped": selection.skipped,
+                    }
+                )
+            )
+        elif args.command == "verify":
             snapshot = repo.verify(args.snapshot)
             print(
                 json.dumps(

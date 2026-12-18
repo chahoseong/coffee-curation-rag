@@ -5,7 +5,7 @@ import socket
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -31,7 +31,7 @@ from coffee_curation.ingestion.models import (
 )
 from coffee_curation.ingestion.pipeline import Request, run
 from coffee_curation.ingestion.registry import SOURCES
-from coffee_curation.ingestion.repository import Repository, Writer
+from coffee_curation.ingestion.repository import NoUsableSnapshot, Repository, Writer
 
 W = "unspecialty/wolpick"
 U = "unspecialty/all-beans"
@@ -536,3 +536,98 @@ def test_collector_exception_does_not_block_next_source(
     assert "private failure" not in str(result)
     assert next(repo.list("example/broken")).status == "failed"
     assert next(repo.list(W)).status == "complete"
+
+
+def test_select_latest_verified_source(
+    repo: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Deliberately assign completion times independently of UUID and write order.
+    def add(day: int) -> Path:
+        before = {m.snapshot_id for m in repo.list(W)}
+        batch(repo, Request([W]), api)
+        m = next(m for m in repo.list(W) if m.snapshot_id not in before)
+        folder = repo.root / W / "snapshots" / str(m.snapshot_id)
+        edit(
+            folder,
+            started_at="2026-01-01T00:00:00Z",
+            finished_at=f"2026-01-{day:02}T00:00:00Z",
+        )
+        return folder
+
+    def edit(folder: Path, **changes: object) -> None:
+        path = folder / "manifest.json"
+        data = json.loads(path.read_bytes())
+        data.update(changes)
+        path.write_text(json.dumps(data))
+
+    good = add(2)
+    older = add(1)
+    broken = add(4)
+    expired = add(5)
+    malformed = add(6)
+    edit(expired, retain_until="2000-01-01T00:00:00Z")
+    (malformed / "manifest.json").write_bytes(b"{")
+    (broken / "artifacts" / "000001.bin").write_bytes(b"broken")
+
+    def offline(*args: object) -> None:
+        pytest.fail("network during selection")
+
+    monkeypatch.setattr(socket, "socket", offline)
+
+    result = repo.select(W)
+    assert str(result.snapshot.manifest.snapshot_id) == good.name
+    assert result.skipped == {
+        malformed.name: "invalid-manifest",
+        broken.name: "verification-failed",
+        expired.name: "expired",
+    }
+    assert (
+        str(repo.select(W, UUID(older.name)).snapshot.manifest.snapshot_id)
+        == older.name
+    )
+    edit(older, finished_at="2026-01-02T00:00:00Z")
+    assert repo.select(W).snapshot.manifest.snapshot_id == max(
+        UUID(older.name), UUID(good.name)
+    )
+    with pytest.raises(ValueError):
+        repo.select(W, UUID(broken.name))
+    with pytest.raises(ValueError, match="source mismatch"):
+        repo.select(B, UUID(good.name))
+    with pytest.raises(NoUsableSnapshot):
+        repo.select(B)
+    (repo.root / W / "REVOKED").touch()
+    with pytest.raises(ValueError, match="suspended"):
+        repo.select(W)
+
+
+def test_selection_skips_partial_and_sample(repo: Repository) -> None:
+    def respond(r: httpx2.Request) -> httpx2.Response:
+        if str(r.url) == shop.SHOP:
+            return shop_listing([2, 3], 2, 1)
+        return shop_html(2)
+
+    batch(repo, Request([B], limit=1), respond)
+    batch(repo, Request([B]), respond)
+    batch(repo, Request([B]), lambda _: html("<div>invalid listing</div>"))
+    with pytest.raises(NoUsableSnapshot) as failure:
+        repo.select(B)
+    assert sorted(failure.value.skipped.values()) == ["failed", "partial", "sample"]
+    for m in repo.list(B):
+        with pytest.raises(ValueError):
+            repo.select(B, m.snapshot_id)
+
+
+def test_select_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    repo = Repository()
+    command = ["select", "--source", W]
+    assert main(command) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == "no-usable-snapshot"
+    batch(repo, Request([W]), api)
+    assert main(command) == 0
+    picked = json.loads(capsys.readouterr().out)
+    assert picked["snapshot_id"] == str(next(repo.list(W)).snapshot_id)
+    assert main([*command, "--snapshot", picked["snapshot_id"]]) == 0
+    assert json.loads(capsys.readouterr().out) == picked

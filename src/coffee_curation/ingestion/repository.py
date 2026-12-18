@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from .models import Artifact, Manifest, Payload, now
+from pydantic import TypeAdapter
+
+from .models import Artifact, Manifest, Payload, SourceKey, now
 
 
 def digest(body: bytes) -> str:
@@ -93,6 +95,18 @@ class Snapshot:
                 raise ValueError("unexpected files")
         for a in self.manifest.artifacts:
             self.read(a.id)
+
+
+@dataclass
+class Selection:
+    snapshot: Snapshot
+    skipped: dict[str, str]
+
+
+class NoUsableSnapshot(ValueError):
+    def __init__(self, skipped: dict[str, str]):
+        super().__init__("no usable snapshot")
+        self.skipped = skipped
 
 
 class Writer:
@@ -192,6 +206,49 @@ class Repository:
         ):
             raise ValueError("requires explicit sample or diagnostic access")
         return snapshot
+
+    def select(self, source: str, snapshot_id: UUID | None = None) -> Selection:
+        """Open a verified input offline. Only automatic selection may fall back."""
+        TypeAdapter(SourceKey).validate_python(source)
+        if safe(self.root, source, "REVOKED").exists():
+            raise ValueError("snapshot access suspended")
+        if snapshot_id is not None:
+            snapshot = self.open(snapshot_id)
+            if snapshot.manifest.source != source:
+                raise ValueError("snapshot source mismatch")
+            return Selection(snapshot, {})
+
+        skipped: dict[str, str] = {}
+        candidates: list[Manifest] = []
+        base = safe(self.root, source, "snapshots")
+        if base.exists():
+            for item in sorted(base.iterdir()):
+                try:
+                    m = self._load(item)
+                except (ValueError, OSError):
+                    # A damaged manifest may not even have a readable timestamp.
+                    skipped[item.name] = "invalid-manifest"
+                    continue
+                candidates.append(m)
+        candidates.sort(key=lambda m: (m.finished_at, m.snapshot_id), reverse=True)
+        for m in candidates:
+            key = str(m.snapshot_id)
+            if m.status != "complete":
+                skipped[key] = m.status
+            elif m.scope.mode == "sample":
+                skipped[key] = "sample"
+            elif m.retain_until and m.retain_until <= now():
+                skipped[key] = "expired"
+            else:
+                try:
+                    snapshot = self.open(m.snapshot_id)
+                except (ValueError, OSError):
+                    if safe(self.root, source, "REVOKED").exists():
+                        raise ValueError("snapshot access suspended") from None
+                    skipped[key] = "verification-failed"
+                    continue
+                return Selection(snapshot, skipped)
+        raise NoUsableSnapshot(skipped)
 
     def result(self, run_id: UUID, report: dict[str, object]) -> None:
         atomic(
