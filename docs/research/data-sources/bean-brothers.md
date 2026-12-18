@@ -3,7 +3,7 @@
 | Property | Value |
 | --- | --- |
 | Website | [Bean Brothers](https://www.beanbrothers.co.kr) |
-| Last Investigated | 2026-12-17 |
+| Last Investigated | 2026-12-18 |
 | Data Sources | 판매 상품, 커피위키 |
 | Access Methods | HTML, Browser DOM |
 | Research Methods | 상품 목록·상세 HTML 분석, 브라우저 옵션 선택, 커피위키 대조, 이용약관 검토 |
@@ -11,13 +11,13 @@
 
 ## 1. Overview
 
-**빈브라더스 판매 상세는 온도나 우유에 따른 향미 변화와 현재 구매 조건을 함께 확인하는 데 유용하다.** 커피위키는 출시 배경과 생산지 이야기를 보완하지만 같은 이름의 판매 상품과 배합이 다른 사례가 있어 현행 상품의 추천 근거로 대체할 수 없다. 아래 내용은 2026-12-17(KST) 기준 단품 3건(옵션 선택은 세븐티 1건)을 확인한 범위에 한정한다.
+**빈브라더스 판매 상세는 온도나 우유에 따른 향미 변화와 현재 구매 조건을 함께 확인하는 데 유용하다.** 커피위키는 출시 배경과 생산지 이야기를 보완하지만 같은 이름의 판매 상품과 배합이 다른 사례가 있어 현행 상품의 추천 근거로 대체할 수 없다. 2026-12-17(KST)에는 단품 3건을 비교하고 세븐티의 옵션을 선택했다. 12월 18일에는 원두 목록 15건 전부의 상세와 첫 구매 옵션을 대조했다.
 
 ### 1.1. Data Sources
 
 | 데이터 소스 | 조사 범위 | 주요 정보 |
 | --- | --- | --- |
-| [판매 상품](https://www.beanbrothers.co.kr/goods/goods_list.php?cateCd=007001&pageNum=18&sort=date) | 원두 카테고리의 상품 15개 중 싱글 2개와 블렌드 1개의 상세, 블렌드 옵션 선택 결과 | 상품 사양, 맛 설명, 음용 방법, 용량과 가격 |
+| [판매 상품](https://www.beanbrothers.co.kr/goods/goods_list.php?cateCd=007001&pageNum=18&sort=date) | 단품 11개와 세트 4개의 상세, 블렌드 옵션 선택 결과 | 상품 사양, 맛 설명, 음용 방법, 용량과 가격 |
 | [커피위키 CURRENT](https://www.beanbrothers.co.kr/info/coffeewiki?cateCd=006008) | 시즌 5개와 연중 6개 중 판매 상품과 이름이 대응하는 3개, 과거 자료 1개 | 출시 시기, 생산지와 가공소 배경, 개발 의도 |
 
 ### 1.2. Key Constraints
@@ -38,6 +38,8 @@
 | [케냐 키앙가이](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000001478) | SL28 등 4품종, 풀리 워시드, 미디엄 라이트 | 22,000원 | 200g·600g |
 | [부룬디 마샤 워시드](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000001419) | 버번, 워시드, 라이트 | 22,000원 | 200g·600g |
 | [세븐티](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000000256) | 브라질·멕시코·인도 50·30·20% 배합, 다크 | 16,000원 | 200g·600g·1kg |
+
+[블렌드 커피 3종](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000001179)은 200g 세 봉지를 묶은 상품이다. 구성 원두는 단품으로도 판매한다. [12월의 커피 3종](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000000743), [샘플 세트](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000000330), [크리스마스 원두와 드립백 세트](https://www.beanbrothers.co.kr/goods/goods_view.php?goodsNo=1000001570)까지 네 건 모두 실제 묶음이었다. 목록에는 상품명과 향미 설명이 분리되어 있어 상품명만으로도 네 건을 식별할 수 있었다.
 
 ### 2.2. Curation Information
 
