@@ -42,4 +42,4 @@ uv run --extra browser pytest -q
 
 ### 4.2. Running Integration Tests
 
-`COFFEE_LIVE=1`을 설정하면 전체 테스트 실행에도 외부 플랫폼에 요청을 보내는 테스트가 포함된다. 필요한 경우 [데이터 수집 HTTP 테스트](ingestion/adding-data-sources.md#63-live-http-tests) 절차에 따라 해당 테스트만 실행하고 환경 변수를 원래 값으로 복원한다.
+`COFFEE_LIVE=1`을 설정하면 전체 테스트 실행에도 외부 플랫폼에 요청을 보내는 테스트가 포함된다. 필요한 경우 [데이터 수집 연동 테스트](ingestion/adding-data-sources.md#63-live-integration-tests) 절차에 따라 해당 테스트만 실행하고 환경 변수를 원래 값으로 복원한다.

@@ -106,28 +106,34 @@ uv run coffee-ingestion sources
 
 ### 5.2. Optional Features
 
-1. [전체 원두 수집기](../../../src/coffee_curation/ingestion/collectors/unspecialty/all_beans.py)처럼 기능 이름과 조회 함수를 한곳에 정의한다.
+1. [빈브라더스 수집기](../../../src/coffee_curation/ingestion/collectors/bean_brothers/shop.py)처럼 기능 이름과 조회 함수를 한곳에 정의한다.
 2. `web_collect`의 `observations`와 `Source`의 `features`에 같은 기능 이름을 등록한다.
 3. 조회 함수는 첫 결과를 전달받은 키로 보고한다(`web_collect`가 상품별 각 선택 기능의 첫 작업을 미리 등록한다). [빈브라더스 수집기](../../../src/coffee_curation/ingestion/collectors/bean_brothers/shop.py)처럼 원본이 여러 건이면 두 번째부터 새 작업을 등록한다.
 
-아래는 `OBSERVATIONS`로 `web_collect`와 `Source`의 기능 이름을 함께 관리하는 패턴이다([전체 원두 수집기](../../../src/coffee_curation/ingestion/collectors/unspecialty/all_beans.py) 기준).
+아래는 `OBSERVATIONS`로 `web_collect`와 `Source`의 기능 이름을 함께 관리하는 패턴이다.
 
 ```python
-OBSERVATIONS: dict[str, Observation] = {"webmcp": webmcp}
+OBSERVATIONS: dict[str, Observation] = {"option-dom": option_dom}
+
 
 def collect(access: Access, scope: Scope) -> Iterator[Event]:
     return web_collect(
-        access, scope,
-        start=START_URL, parse=parse_page, prefix=DETAIL_PREFIX,
-        valid_detail=valid_detail, observations=OBSERVATIONS,
+        access,
+        scope,
+        start=START_URL,
+        parse=parse_page,
+        prefix=DETAIL_PREFIX,
+        valid_detail=valid_detail,
+        observations=OBSERVATIONS,
     )
 
-SOURCE = Source(collect, allowed, "listing-links", tuple(OBSERVATIONS))
+
+SOURCE = Source(collect, allowed, "category-count", tuple(OBSERVATIONS))
 ```
 
 ### 5.3. Access Methods
 
-- **기존 기능 재사용**: 브라우저 세션은 [`open_page`](../../../src/coffee_curation/ingestion/access/browser.py), WebMCP 호출은 [`invoke`](../../../src/coffee_curation/ingestion/access/webmcp.py)를 사용한다.
+- 이미 탐색한 브라우저 페이지를 받으려면 [`open_page`](../../../src/coffee_curation/ingestion/access/browser.py)를 사용한다. 첫 요청부터 응답을 관찰하려면 같은 모듈의 `browser_page`로 세션을 열고 관찰을 설정한 뒤 `load`를 호출한다.
 - **새 모듈 추가**: 새 기술이 필요하면 `access/`에 모듈을 추가하고 명시적인 외부 요청을 `with access.slot(url):` 안에서 실행한다.
 - **선택 의존성**: 호출 시점에 불러온다.
 - **결과 반환 (`Payload`)**: 원본 바이트와 출처를 `Payload`에 담아 수집기에 반환한다. 기존 형식으로 표현할 수 없는 원본은 [저장 형식의 호환성](../../architecture/storage/raw-data-store.md#74-versioning-and-compatibility)을 검토한다.
@@ -147,15 +153,15 @@ SOURCE = Source(collect, allowed, "listing-links", tuple(OBSERVATIONS))
 
 ```powershell
 $sourceKey = Read-Host "platform/source"
-uv run coffee-ingestion collect --probe --source $sourceKey
+uv run --extra browser coffee-ingestion collect --probe --source $sourceKey
 ```
 
 - **`--probe` 동작**: 실제 요청을 보내고 원본을 메모리에만 둔다.
 - **요청 범위**: 기본값은 상품 한 건이며, **표본을 지원하지 않는 소스는 전체 범위를 요청한다.**
 
-### 6.3. Live HTTP Tests
+### 6.3. Live Integration Tests
 
-1. 새 소스에도 실제 HTTP 연동 검증이 필요하면 [`test_live.py`](../../../tests/ingestion/test_live.py) 매개변수에 소스 키와 성공해야 하는 작업 역할을 직접 추가한다(등록부와 별도로 관리한다).
+1. 새 소스에도 실사이트 연동 검증이 필요하면 [`test_live.py`](../../../tests/ingestion/test_live.py) 매개변수에 소스 키와 성공해야 하는 작업 역할을 직접 추가한다(등록부와 별도로 관리한다).
 2. 아래 명령으로 테스트를 실행한다. **이 명령은 해당 파일에 지정한 모든 소스에 요청을 보낸다.**
 
 ```powershell
@@ -168,5 +174,5 @@ try {
 }
 ```
 
-- **검증 범위**: HTTP 테스트는 외부 접속을 차단한 뒤 메모리에서 Manifest와 원본을 다시 읽는다. 디스크 저장과 재조회는 로컬 테스트에서 검증한다.
-- **브라우저 선택 기능**: [WebMCP와 옵션 DOM](collecting-data.md#35-using-optional-features)은 HTTP 테스트와 별도로 단품 한 건부터 확인한다.
+- **검증 범위**: 연동 테스트는 외부 접속을 차단한 뒤 메모리에서 Manifest와 원본을 다시 읽는다. 디스크 저장과 재조회는 로컬 테스트에서 검증한다.
+- 전체 원두 연동 테스트는 Chrome과 Playwright가 필요하다. 빈브라더스의 [옵션 DOM](collecting-data.md#35-using-optional-features)은 별도로 단품 한 건부터 확인한다.

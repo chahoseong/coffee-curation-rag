@@ -5,7 +5,7 @@
 ## 1. Prerequisites
 
 - **필수**: Python 3.12, uv
-- **선택**: Chrome, Playwright([브라우저 기능](#35-using-optional-features)을 사용할 때만 필요)
+- 전체 원두 수집과 빈브라더스의 `option-dom`에는 Chrome과 [Playwright](#35-using-optional-features)가 필요합니다.
 
 PowerShell에서 프로젝트 루트로 이동해 의존성을 설치하세요.
 
@@ -32,7 +32,7 @@ uv run coffee-ingestion sources
 | 소스 키 | 기본 수집 대상 | `--limit` | `--with` |
 | --- | --- | --- | --- |
 | `unspecialty/wolpick` | 월픽의 열린 가격표 카탈로그와 커피 분류별 상세 JSON | 미지원 | 없음 |
-| `unspecialty/all-beans` | 전체 원두 목록과 대상 상품의 상세 HTML | 지원 | `webmcp` |
+| `unspecialty/all-beans` | 페이지별 목록, 렌더링된 상세 HTML, 구매 정보, 본문 첨부 이미지 | 지원 | 없음 |
 | `bean-brothers/shop` | 원두 카테고리 목록과 세트 등을 제외한 단품 상세 HTML | 지원 | `option-dom` |
 
 `unspecialty/wolpick`과 `unspecialty/all-beans`에는 같은 상품이 포함될 수 있으므로 소스별 수집 건수를 더해 고유 상품 수로 사용하지 마세요. 상품 특성과 큐레이션 정보의 차이는 [데이터 소스 선정 근거](../../research/data-sources/source-selection.md#7-coverage-and-limitations)에서 확인할 수 있습니다.
@@ -79,11 +79,12 @@ uv run coffee-ingestion collect --source bean-brothers/shop --limit 1
 특정 소스에서 발견한 수집 대상 전체를 저장합니다.
 
 ```powershell
-uv run coffee-ingestion collect --source unspecialty/all-beans
+uv run --extra browser coffee-ingestion collect --source unspecialty/all-beans
 ```
 
-- **수집 범위**: 전체 원두 목록의 페이지 링크를 따라 발견한 대상 상품의 상세를 모두 요청합니다.
-- **참고**: 수집 범위는 해당 목록에 한정되며, 별도로 선택하지 않은 WebMCP 결과는 포함되지 않습니다.
+목록을 페이지 번호순으로 조회해 품절 상품까지 포함하고 같은 상품 번호는 한 번만 수집합니다. 브라우저에서 상품마다 상세와 구매 조건을 확인하므로 처음에는 [표본으로 검증](#35-using-optional-features)하세요.
+
+본문에 직접 첨부된 이미지는 별도 원본으로 보존합니다. 자동으로 연결된 패키지 사진과 관련 상품 이미지는 제외합니다. 같은 첨부 주소를 여러 상품이 사용하면 이미지 작업의 `parents`에 해당 상품 번호를 모두 남깁니다.
 
 ### 3.4. Collecting from Multiple Sources
 
@@ -98,7 +99,7 @@ uv run coffee-ingestion collect --probe --source unspecialty/wolpick --source be
 
 ### 3.5. Using Optional Features
 
-설치된 Chrome을 격리된 세션으로 실행해 추가 정보를 수집합니다.
+전체 원두는 기본 수집에 브라우저를 사용합니다. 빈브라더스는 옵션 가격을 추가로 확인할 때만 사용합니다.
 
 1. 먼저 Playwright 의존성을 설치하세요.
 
@@ -109,19 +110,19 @@ uv sync --locked --extra browser
 2. 확인할 기능에 맞는 명령을 선택해 실행하세요.
 
 ```powershell
-uv run --extra browser coffee-ingestion collect --probe --source unspecialty/all-beans --with webmcp
+uv run --extra browser coffee-ingestion collect --probe --source unspecialty/all-beans
 ```
 
 ```powershell
 uv run --extra browser coffee-ingestion collect --probe --source bean-brothers/shop --with option-dom
 ```
 
-- **WebMCP** (`webmcp`): [도구 검색과 실행](https://developer.chrome.com/docs/ai/webmcp/imperative-api)을 지원하는 Chrome이 필요합니다. 현재 문서의 읽기 전용 도구에 상품 번호를 전달하며, 옵션 개수가 일치하지 않거나 축약 안내가 있으면 해당 작업이 실패합니다.
+- 전체 원두의 기존 `--with webmcp` 옵션은 제거했습니다. 구매 가능 시 옵션별 결과 행을 저장하고, 판매가 중단된 상품은 화면의 품절 또는 판매 대기 문구를 보존합니다.
 - **옵션 DOM** (`option-dom`): 용량과 분쇄도 조합별로 선택한 결과 행 또는 품절 옵션의 HTML 조각을 관찰합니다. 분쇄도 메뉴의 추가 금액과 선택 후 표시되는 최종 금액을 구분합니다.
 
 실행 시 아래 사항에 주의하세요.
 
-- **표본 저장과 전체 실행**: 두 명령은 기본 상세와 추가 기능을 함께 확인합니다. **같은 표본을 저장하려면 `--probe`를 `--limit 1`로 바꾸세요.** `--probe`만 빼면 전체 대상에 추가 기능을 실행합니다.
+- **표본 저장과 전체 실행**: **같은 표본을 저장하려면 `--probe`를 `--limit 1`로 바꾸세요.** `--probe`만 빼면 전체 대상에 추가 기능을 실행합니다.
 - **부분 완료 가능성**: 추가 기능만 실패해도 실행 결과는 `partial`이 될 수 있습니다.
 - **부가 요청과 재고 한계**: 브라우저는 페이지의 부가 요청도 보냅니다. **부가 요청까지 간격을 보장해야 하는 환경에서는 브라우저 기능을 사용하지 마세요.** 표본에서 확인한 옵션이나 품절 표시로 모든 상품의 실제 재고 수량을 판단할 수 없습니다.
 
@@ -145,12 +146,14 @@ uv run --extra browser coffee-ingestion collect --probe --source bean-brothers/s
 
 | `status` | 의미 | 다음에 확인할 값 |
 | --- | --- | --- |
-| `complete` | 요청 범위의 탐색과 필수 작업을 완료함 | `scope.mode`, `scope.features` |
+| `complete` | 탐색을 마치고 요청 범위의 필수 원본을 모두 확보함 | `scope.mode`, `scope.features` |
 | `partial` | 시작 자료는 확보했으나 누락, 탐색 문제 또는 실패·중단 작업이 있음 | `issues`, `errors` |
 | `failed` | 유효한 시작 자료를 얻지 못했거나 저장 등이 실패함 | `reason` 또는 `errors`, `snapshot_id` |
 | `blocked` | 잠금이나 접근 철회로 수집을 시작하지 못함 | `reason` |
 
-`verified: true`는 확보한 원본이 무결성 검사를 통과했다는 뜻입니다. `partial`이나 `failed`도 스냅샷으로 확정될 수 있으므로 **수집 성공 여부는 반드시 `status`로 판단하세요.**
+**수집 성공 여부는 `status`로 판단하세요.** `verified: true`는 확보한 원본이 무결성 검사를 통과했다는 뜻입니다. `partial`이나 `failed`도 스냅샷으로 확정될 수 있습니다.
+
+`complete`여도 개별 상품의 데이터 품질은 가공할 때 확인해야 합니다. 예를 들어 월픽 수집기는 상세 파일별 건수를 대조하며, 상품 코드 중복이나 상품명 차이만으로 수집에 실패하지 않습니다.
 
 ### 4.2. Collection Scope and Counts
 
@@ -177,7 +180,21 @@ PowerShell에서는 명령 직후 `$LASTEXITCODE`로 종료 코드를 확인하�
 
 네트워크 없이 아래 조회·검증 작업을 실행하려면 의존성을 미리 설치한 뒤 `.venv\Scripts\coffee-ingestion.exe`와 `.venv\Scripts\python.exe`를 직접 사용하세요.
 
-### 5.1. Listing Snapshots
+### 5.1. Selecting a Snapshot
+
+가공할 원본을 고를 때는 소스 키를 지정하세요. 첫 번째 명령은 최신 정상본을 선택합니다. 같은 결과를 다시 사용하려면 출력된 ID를 두 번째 명령에 지정하세요.
+
+```powershell
+uv run coffee-ingestion select --source unspecialty/wolpick
+$snapshotId = Read-Host "snapshot_id"
+uv run coffee-ingestion select --source unspecialty/wolpick --snapshot $snapshotId
+```
+
+- 자동 선택은 종료 시각이 가장 늦은 전체 수집 완료본부터 무결성을 검증합니다. `skipped`에서 건너뛴 ID와 사유를 확인하세요. 사용할 수 있는 원본이 없으면 종료 코드 1을 반환합니다.
+- ID를 지정하면 해당 소스의 지정한 원본만 검증합니다. 표본이나 불완전한 스냅샷을 조사할 때는 [직접 조회](#54-reading-raw-data)를 사용하세요.
+- Python에서는 `Repository().select(source)`가 반환한 결과의 `snapshot`과 `skipped`를 사용합니다. 수집 시점의 기준은 `collector_version`으로 확인하세요. 전체 원두 1.0 완료본은 2.0부터 수집하는 동적 상세, 구매 정보와 이미지까지 보장하지 않습니다.
+
+### 5.2. Listing Snapshots
 
 확정된 스냅샷 목록을 조회해 읽을 스냅샷 ID를 찾으세요.
 
@@ -188,7 +205,7 @@ uv run coffee-ingestion snapshots --source bean-brothers/shop
 - `--source`를 생략하면 모든 소스의 확정된 스냅샷을 나열합니다.
 - 출력의 `started_at`, `scope`, `status`를 보고 읽을 스냅샷을 고르세요. 앞서 저장한 표본은 `sample` 범위이고 `complete`인 항목에서 찾을 수 있습니다.
 
-### 5.2. Verifying Snapshots
+### 5.3. Verifying Snapshots
 
 선택한 스냅샷의 무결성을 오프라인에서 검증하세요.
 
@@ -200,7 +217,7 @@ uv run coffee-ingestion verify --snapshot $snapshotId
 - 입력 요청이 나타나면 `snapshot_id`의 UUID를 따옴표 없이 붙여 넣으세요.
 - 검증에 성공하면 스냅샷 ID, 수집 상태와 `verified: true`가 출력됩니다. 원본이 누락되거나 손상되면 외부에서 다시 받지 않고 오류를 반환합니다.
 
-### 5.3. Reading Raw Data
+### 5.4. Reading Raw Data
 
 프로젝트 루트에서 `uv run python`을 실행한 뒤 아래 코드를 입력하고 같은 `snapshot_id`를 넣으면 성공한 작업별로 키와 원본 바이트 수를 확인할 수 있습니다.
 
@@ -233,10 +250,10 @@ read_snapshot(UUID(input("snapshot_id: ").strip()))
 
 | 증상 | 확인 및 대응 |
 | --- | --- |
-| `partial`이거나 상세가 누락됨 | `issues`와 `errors`에서 목록 건수 불일치, 잘못된 상세, 옵션 축약 등을 구분하세요. 원인을 해결한 뒤 새 스냅샷으로 재수집하세요. |
+| `partial`이거나 상세가 누락됨 | `issues`와 `errors`에서 목록 건수 불일치, 잘못된 상세, 원두 카드·구매 옵션·첨부 이미지 실패 등을 구분하세요. 원인을 해결한 뒤 새 스냅샷으로 재수집하세요. |
 | `blocked`가 표시됨 | `source-busy`이면 다른 실행이 끝날 때까지 기다리세요. `source-revoked`이면 소스 디렉터리의 `REVOKED` 표시와 접근 중단 사유를 확인하세요. |
 | 호스트 요청이 중지됨 | 인증 요구나 반복된 요청 제한이 있었는지 확인하세요. 서버가 지정한 대기 시간과 접근 조건을 확인한 뒤 재시도하세요. |
-| 브라우저 작업이 실패함 | Chrome 설치와 `--extra browser` 옵션을 확인하세요. WebMCP는 도구 등록 여부와 응답 축약을, 옵션 DOM은 용량 선택 후 분쇄도 메뉴와 결과 행이 나타나는지 확인하세요. |
+| 브라우저 작업이 실패함 | Chrome 설치와 `--extra browser` 옵션을 확인하세요. 전체 원두는 상세 카드와 판매 상태를, 빈브라더스는 용량 선택 후 분쇄도 메뉴와 결과 행을 확인하세요. |
 | `snapshot_id`가 없거나 목록이 비어 있음 | `--probe` 사용 여부, 작업 디렉터리, 저장 오류와 쓰기 권한을 확인하세요. |
 | 목록에 있는 스냅샷을 열 수 없음 | `verify` 후 표본·진단 조회 조건을 확인하세요. 기존 보존 기한(`retain_until`)이 지났거나 `REVOKED`가 있으면 진단 모드에서도 본문을 읽을 수 없으며, 파일은 자동 삭제되지 않습니다. |
 | 무결성 검증에 실패함 | Manifest와 원본 파일의 누락·변경 여부를 확인하세요. 보존본을 복구하거나 새로 수집하세요. |
