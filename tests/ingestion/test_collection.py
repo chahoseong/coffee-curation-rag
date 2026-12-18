@@ -132,20 +132,60 @@ def test_shared_file_immutable_offline(
         assert json.loads(raw)["products"] == [details(), details("other", 12)]
 
 
-def test_changed_code_and_missing_category(repo: Repository) -> None:
+@pytest.mark.parametrize("change", ["duplicate-code", "name", "missing-fields"])
+def test_wolpick_preserves_product_variations(repo: Repository, change: str) -> None:
+    source = listing()
+    product = details()
+    if change == "duplicate-code":
+        source["categories"] = [
+            {"slug": "blend", "count": 1, "file": DETAIL},
+            {"slug": "goods"},
+        ]
+        source["products"] = [
+            {"code": "no12", "name": "coffee kit", "category": "goods"},
+            {"code": "no12", "name": "blend", "category": "blend"},
+        ]
+    elif change == "name":
+        product["name"] = "renamed"
+    else:
+        del product["detail"], product["availability"]
+
     def respond(req: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(
-            200,
-            json={"products": [details("changed")]}
-            if str(req.url) == DETAIL
-            else {"sources": [listing()]},
-        )
+        if str(req.url) == DETAIL:
+            return httpx2.Response(200, json={"products": [product]})
+        return httpx2.Response(200, json={"sources": [source]})
+
+    assert batch(repo, Request([W]), respond)["exit_code"] == 0
+    snapshot = repo.select(W).snapshot
+    assert json.loads(snapshot.read("000001")) == {"sources": [source]}
+    assert json.loads(snapshot.read("000002")) == {"products": [product]}
+
+
+def test_counts_checked_per_file_even_when_total_matches(repo: Repository) -> None:
+    source = listing()
+    easy = wolpick.BASE + "products/easy.json"
+    source["categories"] = [
+        {"slug": "blend", "count": 1, "file": DETAIL},
+        {"slug": "easy", "count": 1, "file": easy},
+    ]
+    source["products"] = [
+        {"category": "blend", "code": "no1", "name": "blend"},
+        {"category": "easy", "code": "no2", "name": "easy"},
+    ]
+
+    def respond(req: httpx2.Request) -> httpx2.Response:
+        if str(req.url) == wolpick.CATALOG:
+            return httpx2.Response(200, json={"sources": [source]})
+        rows = [] if str(req.url) == easy else [details(), details("extra")]
+        return httpx2.Response(200, json={"products": rows})
 
     assert batch(repo, Request([W]), respond)["exit_code"] == 1
-    m = next(repo.list())
-    assert m.status == "partial" and m.tasks[-1].reason == "catalog-mismatch"
-    with pytest.raises(ValueError):
-        repo.open(m.snapshot_id)
+    m = next(repo.list(W))
+    assert m.discovery.observed == m.discovery.reported == 2
+    assert m.status == "partial"
+    assert [t.reason for t in m.tasks if t.role == "category"] == [
+        "catalog-mismatch"
+    ] * 2
     assert repo.open(m.snapshot_id, diagnostic=True).read("000002")
 
 

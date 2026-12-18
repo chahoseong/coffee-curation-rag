@@ -1,8 +1,8 @@
-"""Open price lists. A product code is local to a price list and observation."""
+"""Collect open price lists and check counts per shared detail file."""
 
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
@@ -43,24 +43,13 @@ def decode(p: Payload) -> dict[str, Any]:
     return data
 
 
-type Identity = tuple[int, str, str, str]
-
-
-def identity(no: int, row: dict[str, Any]) -> Identity:
-    parts = (row["code"], row["name"], row["category"])
-    if type(no) is not int or not all(isinstance(v, str) and v for v in parts):
-        raise ValueError("invalid product")
-    return no, parts[0], parts[1], parts[2]
-
-
-def catalog(p: Payload) -> tuple[dict[str, list[Identity]], set[str], set[str]]:
+def catalog(p: Payload) -> tuple[Counter[str], set[str], set[str]]:
     sources = decode(p)["sources"]
     if not isinstance(sources, list):
         raise ValueError("invalid sources")
-    files: dict[str, list[Identity]] = defaultdict(list)
+    files: Counter[str] = Counter()
     excluded: set[str] = set()
     issues: set[str] = set()
-    seen: set[tuple[int, str]] = set()
     for source in sources:
         no = source["productNo"]
         if (
@@ -69,7 +58,7 @@ def catalog(p: Payload) -> tuple[dict[str, list[Identity]], set[str], set[str]]:
             or type(no) is not int
         ):
             raise ValueError("invalid price list")
-        rows = [identity(no, row) for row in source["products"]]
+        counts = Counter(row["category"] for row in source["products"])
         covered: set[str] = set()
         for cat in source["categories"]:
             slug = cat["slug"]
@@ -89,15 +78,14 @@ def catalog(p: Payload) -> tuple[dict[str, list[Identity]], set[str], set[str]]:
             if url != f"{BASE}products/{slug}.json":
                 issues.add("unknown-detail-address")
                 continue
-            group = [r for r in rows if r[3] == slug]
-            if cat["count"] != len(group):
+            count = cat["count"]
+            if type(count) is not int or count < 0:
+                raise ValueError("invalid category count")
+            if count != counts[slug]:
                 issues.add("catalog-count")
-            for row in group:
-                if row[:2] in seen:
-                    issues.add("duplicate-product-code")
-                seen.add(row[:2])
-            files[url].extend(group)
-        if any(row[3] not in covered for row in rows):
+            # The same category file can serve several open price lists.
+            files[url] += count
+        if counts.keys() - covered:
             issues.add("missing-category")
     return files, excluded, issues
 
@@ -133,23 +121,17 @@ def collect(access: Access, scope: Scope) -> Iterator[Event]:
             continue
         try:
             products = decode(p)["products"]
-            if not isinstance(products, list):
-                raise ValueError("invalid products")
-            actual = [identity(row["productNo"], row) for row in products]
-            observed += len(actual)
-            mismatch = Counter(actual) != Counter(expected)
-            problem = "catalog-mismatch" if mismatch else None
-            if any(
-                not isinstance(row.get("detail"), dict)
-                or not isinstance(row.get("availability"), dict)
-                for row in products
+            if not isinstance(products, list) or not all(
+                isinstance(row, dict) for row in products
             ):
-                problem = "missing-detail"
+                raise ValueError("invalid products")
+            observed += len(products)
+            problem = "catalog-mismatch" if len(products) != expected else None
         except (TypeError, ValueError, KeyError, AttributeError):
             yield Failed(key, "invalid-detail", p.attempts)
             continue
         yield Captured(key, p, problem)
-    reported = sum(map(len, files.values()))
+    reported = files.total()
     yield Finished(
         Discovery(
             closed=not issues and observed == reported,
@@ -161,4 +143,4 @@ def collect(access: Access, scope: Scope) -> Iterator[Event]:
     )
 
 
-SOURCE = Source(collect, allowed, "open-price-lists", sampleable=False)
+SOURCE = Source(collect, allowed, "open-price-lists", version="1.2", sampleable=False)
